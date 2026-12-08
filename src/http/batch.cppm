@@ -17,15 +17,17 @@ struct BatchResult {
   luato::Result<ResponseData> response;
 };
 class Batch {
-  struct Slot {
-    Mutex<Option<luato::Result<ResponseData>>> result{None()};
-    u64 completed{};
-    Option<JoinHandle<luato::Result<empty>>> task;
+  struct Completion {
+    luato::Result<ResponseData> response;
+    u64 order;
   };
+  using Slot = Mutex<Option<Completion>>;
+  using Task = JoinHandle<luato::Result<empty>>;
   struct Entry {
     String key;
     Option<Vec<u8>> ready;
-    Option<Arc<Slot>> task;
+    Option<Arc<Slot>> slot;
+    Option<Task> task;
   };
   TransportHandle transport_;
   bool response_mode_{};
@@ -44,11 +46,10 @@ class Batch {
         co_await transport->send(rstd::move(request), usize(8 * 1024 * 1024));
     auto order =
         rstd_co_try(completed->lock(), error("batch state is unavailable"_str));
-    auto guard = rstd_co_try(slot->result.lock(),
+    auto guard = rstd_co_try(slot->lock(),
                              error("batch state is unavailable"_str));
-    slot->completed = *order;
+    guard->insert(Completion{rstd::move(response), *order});
     *order += u64(1);
-    guard->insert(rstd::move(response));
     co_return Ok(empty{});
   }
   auto key(Option<String> input) -> luato::Result<String> {
@@ -87,11 +88,12 @@ public:
     rstd_try(request.transport->check());
     auto runtime = rstd_try(request.transport->runtime());
     auto name = rstd_try(key(rstd::move(input)));
-    auto slot = Arc<Slot>::make();
-    slot->task = Some(runtime.spawn(run(rstd::move(request.transport),
-                                        rstd::move(request.request),
-                                        slot.clone(), completed_.clone())));
-    entries_.push(Entry{rstd::move(name), None(), Some(rstd::move(slot))});
+    auto slot = Arc<Slot>::make(None<Completion>());
+    auto task = runtime.spawn(run(rstd::move(request.transport),
+                                  rstd::move(request.request), slot.clone(),
+                                  completed_.clone()));
+    entries_.push(Entry{rstd::move(name), None(), Some(rstd::move(slot)),
+                        Some(rstd::move(task))});
     return Ok(entries_.len());
   }
   auto add_response(Vec<u8> body) -> luato::Result<usize> {
@@ -99,7 +101,7 @@ public:
     if (response_mode_)
       return Err(error("add_rsp requires legacy batch mode"_str));
     auto name = rstd_try(key(None()));
-    entries_.push(Entry{rstd::move(name), Some(rstd::move(body)), None()});
+    entries_.push(Entry{rstd::move(name), Some(rstd::move(body)), None(), None()});
     return Ok(entries_.len());
   }
   auto seal() -> luato::Result<empty> {
@@ -110,15 +112,15 @@ public:
   auto cancel() -> void {
     cancelled_ = true;
     for (auto &entry : entries_)
-      if (entry.task.is_some() && (**entry.task).task.is_some())
-        (**entry.task).task->abort();
+      if (entry.task)
+        entry.task->abort();
   }
-  auto close_tasks() -> Vec<JoinHandle<luato::Result<empty>>> {
+  auto close_tasks() -> Vec<Task> {
     cancel();
-    Vec<JoinHandle<luato::Result<empty>>> tasks;
+    Vec<Task> tasks;
     for (auto &entry : entries_)
-      if (entry.task.is_some() && (**entry.task).task.is_some())
-        tasks.push(rstd::move(*(**entry.task).task));
+      if (entry.task)
+        tasks.push(rstd::move(*entry.task));
     entries_.clear();
     return tasks;
   }
@@ -140,17 +142,15 @@ public:
       auto &entry = entries_[at];
       u64 order{};
       if (entry.ready.is_none()) {
-        if (entry.task.is_none())
+        if (!entry.slot)
           continue;
-        auto guard = rstd_try((**entry.task).result.lock(),
-                              error("batch task failed"_str));
+        auto guard = rstd_try((*entry.slot)->lock(), error("batch task failed"_str));
         if (guard->is_none()) {
-          if ((**entry.task).task.is_some() &&
-              (**entry.task).task->is_finished())
+          if (entry.task && entry.task->is_finished())
             return Err(error("batch task failed"_str));
           continue;
         }
-        order = (**entry.task).completed;
+        order = (**guard).order;
       }
       if (selected.is_none() || order < selected_order) {
         selected = Some(at);
@@ -181,8 +181,8 @@ public:
           Some(BatchResult{rstd::move(entry.key), Ok(rstd::move(response))}));
     }
     auto guard =
-        rstd_try((**entry.task).result.lock(), error("batch task failed"_str));
-    return Ok(Some(BatchResult{rstd::move(entry.key), rstd::move(**guard)}));
+        rstd_try((*entry.slot)->lock(), error("batch task failed"_str));
+    return Ok(Some(BatchResult{rstd::move(entry.key), rstd::move((**guard).response)}));
   }
   static auto wait(Rc<Batch> self) -> coro<luato::Result<Option<BatchResult>>> {
     if (rstd_co_try(self.get()->empty_result()))
@@ -194,7 +194,7 @@ public:
       co_await rstd::async::sleep(Duration::from_millis(u64(1)));
     }
   }
-  static auto close(Vec<JoinHandle<luato::Result<empty>>> tasks)
+  static auto close(Vec<Task> tasks)
       -> coro<luato::Result<empty>> {
     for (;;) {
       bool pending = false;
