@@ -5,6 +5,7 @@ export import :http.types;
 using alloc::rc::Rc;
 using rstd::async::coro;
 using rstd::async::JoinHandle;
+using rstd::bytes::Bytes;
 using rstd::sync::Arc;
 using rstd::sync::Mutex;
 using rstd::time::Duration;
@@ -25,7 +26,7 @@ class Batch {
   using Task = JoinHandle<luato::Result<empty>>;
   struct Entry {
     String key;
-    Option<Vec<u8>> ready;
+    Option<Bytes> ready;
     Option<Arc<Slot>> slot;
     Option<Task> task;
   };
@@ -96,7 +97,7 @@ public:
                         Some(rstd::move(task))});
     return Ok(entries_.len());
   }
-  auto add_response(Vec<u8> body) -> luato::Result<usize> {
+  auto add_response(Bytes body) -> luato::Result<usize> {
     rstd_try(check_open());
     if (response_mode_)
       return Err(error("add_rsp requires legacy batch mode"_str));

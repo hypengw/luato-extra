@@ -567,7 +567,7 @@ auto batch_add_response(luato::CallFrame &frame) -> luato::BindingResult {
   auto handle = rstd_try(userdata_arg(frame, usize(1)));
   auto input = rstd_try(response(handle));
   auto count = rstd_try(
-      value.get()->add_response(Vec<u8>::from(input->data().body.as_slice())));
+      value.get()->add_response(input->data().body.clone()));
   frame.push(i64(count.to_primitive()));
   return Ok(usize(1));
 }
@@ -583,7 +583,7 @@ auto batch_wait_run(Rc<Batch> value, luato::TableHandle output,
   }
   if (!value->response_mode()) {
     auto data = rstd_co_try(rstd::move(result->response));
-    values.push(luato::LuaValue::Bytes(rstd::move(data.body)));
+    values.push(luato::LuaValue::Bytes(Vec<u8>::from(data.body.as_slice())));
     co_return Ok(rstd::move(values));
   }
   rstd_co_try(
@@ -635,7 +635,8 @@ auto direct_run(TakenRequest request, usize limit, luato::TableHandle output,
       str_key("status"_str),
       luato::LuaValue::Integer(i64(response.status.to_primitive()))));
   rstd_co_try(output.set_in_call(
-      str_key("body"_str), luato::LuaValue::Bytes(rstd::move(response.body))));
+      str_key("body"_str),
+      luato::LuaValue::Bytes(Vec<u8>::from(response.body.as_slice()))));
   for (const auto &field : response.headers.as_slice()) {
     auto text = rstd::str_::from_utf8(field.value.as_slice());
     if (text.is_ok())

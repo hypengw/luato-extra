@@ -36,7 +36,7 @@ struct RequestData {
 };
 struct ResponseData {
   u16 status{};
-  Vec<u8> body;
+  Bytes body;
   lihttpto::Headers headers;
   String url;
 };
@@ -86,7 +86,7 @@ struct ResponseBody {
       return rstd::trait_call<1>(this);
     }
     auto read(usize limit, Duration timeout) const
-        -> coro<luato::Result<Vec<u8>>> {
+        -> coro<luato::Result<Bytes>> {
       return rstd::trait_call<2>(this, limit, timeout);
     }
     auto cancel() const -> void { rstd::trait_call<3>(this); }
@@ -134,7 +134,7 @@ public:
     if (body_.is_some())
       (*body_)->cancel();
     body_ = None();
-    data_.body = rstd::move(bytes);
+    data_.body = Bytes::from_vec(rstd::move(bytes));
     return Ok(empty{});
   }
   auto close() -> luato::Result<empty> {

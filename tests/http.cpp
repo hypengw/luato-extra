@@ -62,8 +62,8 @@ struct FakeTransport {
     if (request.timeout.is_some())
       result.headers.add("x-timeout"_str, "set"_str).unwrap();
     result.body = request.body.is_some()
-                      ? rstd::move(*request.body)
-                      : Vec<u8>::from("{\"ok\":true}"_str.as_bytes());
+                      ? Bytes::from_vec(rstd::move(*request.body))
+                      : Bytes::copy_from_slice("{\"ok\":true}"_str.as_bytes());
     if (result.body.len() > limit)
       co_return Err(http::error("transport limit"_str));
     co_return Ok(rstd::move(result));
@@ -88,7 +88,7 @@ struct FakeBody {
   auto next() const -> coro<luato::Result<Option<Bytes>>> {
     co_return Ok<Option<Bytes>>(None());
   }
-  auto read(usize limit, Duration) const -> coro<luato::Result<Vec<u8>>> {
+  auto read(usize limit, Duration) const -> coro<luato::Result<Bytes>> {
     bool pending;
     {
       auto counts = control->counts.lock().unwrap();
@@ -100,7 +100,7 @@ struct FakeBody {
     }
     if (pending)
       co_await rstd::async::sleep(Duration::from_secs(u64(60)));
-    co_return Ok(Vec<u8>::from("body"_str.as_bytes()));
+    co_return Ok(Bytes::copy_from_slice("body"_str.as_bytes()));
   }
   auto cancel() const -> void {
     auto counts = control->counts.lock().unwrap();
@@ -382,7 +382,7 @@ TEST(LuatoExtraHttp,
   ASSERT_TRUE(bytes.is_ok());
   auto cached_parts = cached.get()->release().unwrap();
   EXPECT_TRUE(cached_parts.body.is_none());
-  EXPECT_EQ(String::from_utf8_unchecked(rstd::move(cached_parts.data.body)),
+  EXPECT_EQ(rstd::str_::from_utf8(cached_parts.data.body.as_slice()).unwrap(),
             "body"_str);
   cached.get()->expire();
   cached.reset();
