@@ -1,0 +1,8 @@
+<release version="0.1.2" date="2026-12-11">
+  <description>
+    <ul>
+      <li>Store HTTP response bodies in Bytes.</li>
+      <li>Keep each HTTP batch task owned by its Batch entry.</li>
+    </ul>
+  </description>
+</release>

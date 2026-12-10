@@ -47,8 +47,8 @@ class Batch {
         co_await transport->send(rstd::move(request), usize(8 * 1024 * 1024));
     auto order =
         rstd_co_try(completed->lock(), error("batch state is unavailable"_str));
-    auto guard = rstd_co_try(slot->lock(),
-                             error("batch state is unavailable"_str));
+    auto guard =
+        rstd_co_try(slot->lock(), error("batch state is unavailable"_str));
     guard->insert(Completion{rstd::move(response), *order});
     *order += u64(1);
     co_return Ok(empty{});
@@ -102,7 +102,8 @@ public:
     if (response_mode_)
       return Err(error("add_rsp requires legacy batch mode"_str));
     auto name = rstd_try(key(None()));
-    entries_.push(Entry{rstd::move(name), Some(rstd::move(body)), None(), None()});
+    entries_.push(
+        Entry{rstd::move(name), Some(rstd::move(body)), None(), None()});
     return Ok(entries_.len());
   }
   auto seal() -> luato::Result<empty> {
@@ -145,7 +146,8 @@ public:
       if (entry.ready.is_none()) {
         if (!entry.slot)
           continue;
-        auto guard = rstd_try((*entry.slot)->lock(), error("batch task failed"_str));
+        auto guard =
+            rstd_try((*entry.slot)->lock(), error("batch task failed"_str));
         if (guard->is_none()) {
           if (entry.task && entry.task->is_finished())
             return Err(error("batch task failed"_str));
@@ -183,7 +185,8 @@ public:
     }
     auto guard =
         rstd_try((*entry.slot)->lock(), error("batch task failed"_str));
-    return Ok(Some(BatchResult{rstd::move(entry.key), rstd::move((**guard).response)}));
+    return Ok(Some(
+        BatchResult{rstd::move(entry.key), rstd::move((**guard).response)}));
   }
   static auto wait(Rc<Batch> self) -> coro<luato::Result<Option<BatchResult>>> {
     if (rstd_co_try(self.get()->empty_result()))
@@ -195,8 +198,7 @@ public:
       co_await rstd::async::sleep(Duration::from_millis(u64(1)));
     }
   }
-  static auto close(Vec<Task> tasks)
-      -> coro<luato::Result<empty>> {
+  static auto close(Vec<Task> tasks) -> coro<luato::Result<empty>> {
     for (;;) {
       bool pending = false;
       for (const auto &task : tasks)

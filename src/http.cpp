@@ -566,8 +566,7 @@ auto batch_add_response(luato::CallFrame &frame) -> luato::BindingResult {
   auto value = rstd_try(batch(frame));
   auto handle = rstd_try(userdata_arg(frame, usize(1)));
   auto input = rstd_try(response(handle));
-  auto count = rstd_try(
-      value.get()->add_response(input->data().body.clone()));
+  auto count = rstd_try(value.get()->add_response(input->data().body.clone()));
   frame.push(i64(count.to_primitive()));
   return Ok(usize(1));
 }
